@@ -1,0 +1,35 @@
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@xyflow/react/dist/base.css";
+
+@theme {
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-ink: #14181f;
+  --color-muted: #5b6472;
+  --color-page: #f4f5f7;
+  --color-line: #e3e6ea;
+  --color-line-strong: #c9ced6;
+  --color-kafka: #1f6feb;
+  --color-rabbit: #d9500a;
+  --color-good: #0b8a3a;
+  --color-warn: #b7791f;
+  --color-bad: #d92d20;
+  --color-busy: #6a4ce2;
+}
+
+html { background: var(--color-page); color: var(--color-ink); }
+body { font-size: 15px; line-height: 1.5; }
+h1, h2 { letter-spacing: -0.015em; text-wrap: balance; }
+:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+.field {
+  height: 2.25rem; width: 100%; border: 1px solid var(--color-line-strong); border-radius: 6px;
+  background: #fff; padding: 0 0.625rem; font-variant-numeric: tabular-nums;
+}
+.react-flow__handle { opacity: 0; pointer-events: none; }
+.react-flow__attribution { font-size: 9px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

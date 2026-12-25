@@ -1,0 +1,133 @@
+name: ${BROKERBENCH_PROJECT:-brokerbench}
+
+x-python: &python
+  build: {context: ., dockerfile: infra/python.Dockerfile}
+  image: ${BROKERBENCH_PROJECT:-brokerbench}-python:0.1.0
+  user: "${BB_UID}:${BB_GID}"
+  cpuset: "${BB_CLIENT_CPUS}"
+  init: true
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  networks: [lab]
+  logging: &logging
+    driver: json-file
+    options: {max-size: "5m", max-file: "2"}
+
+x-broker: &broker
+  user: "${BB_UID}:${BB_GID}"
+  cpus: 4
+  cpuset: "${BB_BROKER_CPUS}"
+  mem_limit: 4g
+  memswap_limit: 4g
+  stop_grace_period: 30s
+  security_opt: ["no-new-privileges:true"]
+  networks: [lab]
+  logging: *logging
+
+services:
+  kafka:
+    <<: *broker
+    image: apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-kafka
+    entrypoint: ["/etc/brokerbench/start.sh"]
+    environment:
+      KAFKA_CLUSTER_ID: QnJva2VyQmVuY2hMYWIwMQ
+      KAFKA_HEAP_OPTS: -Xms1536m -Xmx1536m
+      KAFKA_OPTS: -javaagent:/opt/jmx/agent.jar=9404:/etc/brokerbench/jmx.yml
+      LOG_DIR: /tmp/kafka-logs
+    volumes:
+      - ./data/kafka:/var/lib/kafka/data
+      - ./infra/kafka/server.properties:/etc/brokerbench/server.properties:ro
+      - ./infra/kafka/start.sh:/etc/brokerbench/start.sh:ro
+      - ./infra/kafka/jmx.yml:/etc/brokerbench/jmx.yml:ro
+      - ./infra/kafka/lib/jmx_prometheus_javaagent.jar:/opt/jmx/agent.jar:ro
+
+  rabbitmq:
+    <<: *broker
+    image: rabbitmq:4.3.9-management@sha256:4dd5091df47a8845d0f25425ffed8597a19921d60921d262709cead0405167f0
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-rabbitmq
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - ./data/rabbitmq:/var/lib/rabbitmq
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/90-brokerbench.conf:ro
+      - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+
+  generator:
+    <<: *python
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-generator
+    command: ["python", "-m", "brokerbench.agent", "generator"]
+    environment: &client-env
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+    cpus: 2
+    mem_limit: 1g
+    memswap_limit: 1g
+    volumes: ["./results:/results"]
+
+  workers:
+    <<: *python
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-workers
+    command: ["python", "-m", "brokerbench.agent", "workers"]
+    environment: *client-env
+    cpus: 6
+    mem_limit: 3g
+    memswap_limit: 3g
+    volumes: ["./results:/results"]
+
+  runner:
+    <<: *python
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-runner
+    command: ["python", "-m", "brokerbench.runner"]
+    env_file: [.env]
+    cpus: 1
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    volumes: ["./results:/results", "./run:/run/brokerbench"]
+
+  api:
+    <<: *python
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-api
+    command: ["python", "-m", "brokerbench.api"]
+    environment:
+      BB_TOKEN: ${BB_TOKEN}
+      BB_ALLOW_HEAVY: ${BB_ALLOW_HEAVY}
+    cpus: 0.5
+    mem_limit: 768m
+    memswap_limit: 768m
+    volumes: ["./results:/results"]
+    ports: ["127.0.0.1:${BB_PORT}:8000"]
+    networks: [lab, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  prometheus:
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    container_name: ${BROKERBENCH_PROJECT:-brokerbench}-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=2d", "--storage.tsdb.retention.size=1GB"]
+    cpuset: "${BB_CLIENT_CPUS}"
+    cpus: 0.5
+    mem_limit: 768m
+    memswap_limit: 768m
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    networks: [lab]
+    logging: *logging
+    tmpfs: ["/prometheus:uid=65534,gid=65534,size=256m"]
+    volumes: ["./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+
+# Explicit ranges from 198.18.0.0/15 (reserved for benchmarking, RFC 2544), because a busy shared
+# server can run out of Docker's automatic ranges.
+networks:
+  lab:
+    internal: true
+    ipam: {config: [{subnet: "${BB_LAB_SUBNET:-198.18.77.0/27}"}]}
+  edge:
+    ipam: {config: [{subnet: "${BB_EDGE_SUBNET:-198.18.77.32/28}"}]}

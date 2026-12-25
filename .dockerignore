@@ -1,0 +1,9 @@
+.git
+.venv
+data
+results
+run
+.env
+**/node_modules
+frontend/dist
+**/__pycache__

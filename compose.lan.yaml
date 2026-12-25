@@ -1,0 +1,5 @@
+# Optional: also publishes the dashboard on one network address (BB_LAN_IP in .env).
+# Turn on by setting COMPOSE_FILE=compose.yaml:compose.lan.yaml in .env.
+services:
+  api:
+    ports: ["${BB_LAN_IP:?set BB_LAN_IP in .env}:${BB_PORT}:8000"]

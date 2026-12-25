@@ -1,0 +1,12 @@
+# Kafka-specific series only. The exporter adds standard jvm_* memory and GC series by itself.
+lowercaseOutputName: true
+includeObjectNames:
+  - kafka.log:type=Log,name=Size,*
+  - kafka.server:type=socket-server-metrics,listener=PLAINTEXT,networkProcessor=*
+rules:
+  - pattern: 'kafka.log<type=Log, name=Size, topic=(.+), partition=(.+)><>Value'
+    name: bb_kafka_log_size_bytes
+    labels: {topic: "$1", partition: "$2"}
+  - pattern: 'kafka.server<type=socket-server-metrics, listener=PLAINTEXT, networkProcessor=(.+)><>connection-count'
+    name: bb_kafka_connections
+    labels: {processor: "$1"}
